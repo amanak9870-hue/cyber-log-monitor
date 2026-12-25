@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SentinelLog — Cybersecurity SOC Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+    <nav class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex flex-wrap justify-between items-center gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></div>
+            <h1 class="text-2xl font-bold tracking-tight text-cyan-400">SentinelLog <span class="text-xs font-normal bg-cyan-950 text-cyan-300 px-2 py-1 rounded border border-cyan-800 ml-2">SOC Threat Monitor</span></h1>
+        </div>
+        <div class="flex flex-wrap gap-3">
+            <button onclick="simulateEvent()" class="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-lg text-sm font-semibold transition">
+                + Simulate Attack/Traffic
+            </button>
+            <button onclick="toggleAutoSim()" id="autoSimBtn" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-4 py-2 rounded-lg text-sm font-semibold transition">
+                Auto-Stream: OFF
+            </button>
+            <label class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition">
+                Upload .log File
+                <input type="file" id="logFileInput" accept=".log,.txt" class="hidden" onchange="uploadLogFile()">
+            </label>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto p-6 space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div class="bg-slate-900 p-5 rounded-xl border border-slate-800">
+                <p class="text-slate-400 text-xs uppercase font-semibold">Total Logs Analyzed</p>
+                <p id="statTotal" class="text-3xl font-bold text-white mt-1">0</p>
+            </div>
+            <div class="bg-slate-900 p-5 rounded-xl border border-red-900/50">
+                <p class="text-red-400 text-xs uppercase font-semibold">Critical Threats</p>
+                <p id="statCritical" class="text-3xl font-bold text-red-500 mt-1">0</p>
+            </div>
+            <div class="bg-slate-900 p-5 rounded-xl border border-orange-900/50">
+                <p class="text-orange-400 text-xs uppercase font-semibold">High Severity</p>
+                <p id="statHigh" class="text-3xl font-bold text-orange-400 mt-1">0</p>
+            </div>
+            <div class="bg-slate-900 p-5 rounded-xl border border-yellow-900/50">
+                <p class="text-yellow-400 text-xs uppercase font-semibold">Medium Alerts</p>
+                <p id="statMedium" class="text-3xl font-bold text-yellow-400 mt-1">0</p>
+            </div>
+            <div class="bg-slate-900 p-5 rounded-xl border border-cyan-900/50">
+                <p class="text-cyan-400 text-xs uppercase font-semibold">Blocked Malicious IPs</p>
+                <p id="statBlocked" class="text-3xl font-bold text-cyan-400 mt-1">0</p>
+            </div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-slate-900 p-5 rounded-xl border border-slate-800">
+                <h2 class="text-lg font-semibold text-slate-200 mb-4">Threat Distribution</h2>
+                <div class="h-56 flex items-center justify-center">
+                    <canvas id="threatChart"></canvas>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 p-5 rounded-xl border border-slate-800 flex flex-col justify-between">
+                <div>
+                    <h2 class="text-lg font-semibold text-slate-200 mb-2">Live Log Inspector</h2>
+                    <p class="text-xs text-slate-400 mb-3">Paste any raw server or auth log line to test threat detection rules:</p>
+                    <textarea id="rawLogInput" rows="4" placeholder='e.g., 45.12.89.10 - - "GET /login?user=admin OR 1=1-- HTTP/1.1" 403'
+                        class="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 text-xs font-mono text-cyan-300 focus:outline-none focus:border-cyan-500"></textarea>
+                </div>
+                <button onclick="analyzeCustomLog()" class="mt-3 w-full bg-cyan-600 hover:bg-cyan-500 py-2.5 rounded-lg font-semibold text-sm transition">
+                    Analyze Log Entry
+                </button>
+            </div>
+
+            <div class="bg-slate-900 p-5 rounded-xl border border-slate-800">
+                <h2 class="text-lg font-semibold text-slate-200 mb-2">Active Firewall Blocklist</h2>
+                <p class="text-xs text-slate-400 mb-3">IPs currently blocked from accessing endpoints:</p>
+                <div id="blockedIpList" class="space-y-2 max-h-48 overflow-y-auto"></div>
+            </div>
+        </div>
+
+        <div class="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
+            <div class="p-5 border-b border-slate-800 flex flex-wrap justify-between items-center gap-3">
+                <h2 class="text-lg font-semibold text-slate-200">Real-Time Security Event Stream</h2>
+                <select id="severityFilter" onchange="loadDashboard()" class="bg-slate-950 border border-slate-700 text-sm rounded-lg px-3 py-1.5 text-slate-300">
+                    <option value="ALL">All Severities</option>
+                    <option value="CRITICAL">Critical Only</option>
+                    <option value="HIGH">High Only</option>
+                    <option value="MEDIUM">Medium Only</option>
+                    <option value="LOW">Normal Traffic</option>
+                </select>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-950 text-slate-400 text-xs uppercase">
+                        <tr>
+                            <th class="px-4 py-3">Timestamp</th>
+                            <th class="px-4 py-3">Source IP</th>
+                            <th class="px-4 py-3">Threat Type</th>
+                            <th class="px-4 py-3">Severity</th>
+                            <th class="px-4 py-3">Raw Log Payload</th>
+                            <th class="px-4 py-3 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logsTableBody" class="divide-y divide-slate-800 font-mono text-xs"></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+    <script>
+        let chartInstance = null;
+        let autoSimInterval = null;
+
+        function getSeverityBadge(sev) {
+            const colors = {
+                "CRITICAL": "bg-red-500/20 text-red-400 border-red-500/40",
+                "HIGH": "bg-orange-500/20 text-orange-400 border-orange-500/40",
+                "MEDIUM": "bg-yellow-500/20 text-yellow-400 border-yellow-500/40",
+                "LOW": "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
+            };
+            return `<span class="px-2 py-0.5 rounded border text-[11px] font-bold ${colors[sev] || colors.LOW}">${sev}</span>`;
+        }
+
+        async function loadDashboard() {
+            const res = await fetch('/api/dashboard');
+            const data = await res.json();
+
+            document.getElementById('statTotal').innerText = data.stats.total_logs;
+            document.getElementById('statCritical').innerText = data.stats.critical_alerts;
+            document.getElementById('statHigh').innerText = data.stats.high_alerts;
+            document.getElementById('statMedium').innerText = data.stats.medium_alerts;
+            document.getElementById('statBlocked').innerText = data.stats.blocked_ips_count;
+
+            const blockedList = document.getElementById('blockedIpList');
+            blockedList.innerHTML = data.blocked_ips.length ? data.blocked_ips.map(ip => `
+                <div class="flex justify-between items-center bg-slate-950 px-3 py-2 rounded border border-red-900/40">
+                    <span class="font-mono text-xs text-red-400">${ip}</span>
+                    <button onclick="toggleBlock('${ip}')" class="text-xs bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded text-slate-300">Unblock</button>
+                </div>
+            `).join('') : '<p class="text-xs text-slate-500">No IPs blocked yet.</p>';
+
+            const filter = document.getElementById('severityFilter').value;
+            const filteredLogs = filter === 'ALL' ? data.logs : data.logs.filter(l => l.severity === filter);
+
+            const tbody = document.getElementById('logsTableBody');
+            tbody.innerHTML = filteredLogs.map(log => `
+                <tr class="hover:bg-slate-800/40">
+                    <td class="px-4 py-3 text-slate-400 whitespace-nowrap">${log.timestamp}</td>
+                    <td class="px-4 py-3 text-cyan-300 font-semibold">${log.ip}</td>
+                    <td class="px-4 py-3 font-sans font-semibold text-slate-200">${log.threat_type}</td>
+                    <td class="px-4 py-3">${getSeverityBadge(log.severity)}</td>
+                    <td class="px-4 py-3 text-slate-400 max-w-md truncate" title="${log.raw}">${log.raw}</td>
+                    <td class="px-4 py-3 text-right">
+                        <button onclick="toggleBlock('${log.ip}')" 
+                            class="px-2.5 py-1 rounded text-xs font-sans font-semibold ${log.blocked ? 'bg-slate-700 text-slate-300' : 'bg-red-600 hover:bg-red-500 text-white'}">
+                            ${log.blocked ? 'Blocked' : 'Block IP'}
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+
+            updateChart(data.threat_distribution);
+        }
+
+        function updateChart(dist) {
+            const ctx = document.getElementById('threatChart').getContext('2d');
+            const labels = Object.keys(dist);
+            const values = Object.values(dist);
+
+            if (chartInstance) chartInstance.destroy();
+            chartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: ['#10b981', '#ef4444', '#f97316', '#eab308', '#06b6d4', '#8b5cf6'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'right', labels: { color: '#cbd5e1', font: { size: 11 } } } }
+                }
+            });
+        }
+
+        async function simulateEvent() {
+            await fetch('/api/simulate', { method: 'POST' });
+            loadDashboard();
+        }
+
+        function toggleAutoSim() {
+            const btn = document.getElementById('autoSimBtn');
+            if (autoSimInterval) {
+                clearInterval(autoSimInterval);
+                autoSimInterval = null;
+                btn.innerText = "Auto-Stream: OFF";
+                btn.classList.remove("bg-cyan-700");
+            } else {
+                autoSimInterval = setInterval(simulateEvent, 2000);
+                btn.innerText = "Auto-Stream: ON";
+                btn.classList.add("bg-cyan-700");
+            }
+        }
+
+        async function analyzeCustomLog() {
+            const input = document.getElementById('rawLogInput');
+            if (!input.value.trim()) return;
+            await fetch('/api/ingest', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ raw_log: input.value })
+            });
+            input.value = '';
+            loadDashboard();
+        }
+
+        async function uploadLogFile() {
+            const fileInput = document.getElementById('logFileInput');
+            if (!fileInput.files || !fileInput.files[0]) return;
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            await fetch('/api/upload-logs', { method: 'POST', body: formData });
+            fileInput.value = '';
+            loadDashboard();
+        }
+
+        async function toggleBlock(ip) {
+            await fetch(`/api/toggle-block/${ip}`, { method: 'POST' });
+            loadDashboard();
+        }
+
+        loadDashboard();
+    </script>
+</body>
+</html>
